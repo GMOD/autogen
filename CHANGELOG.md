@@ -1,3 +1,9 @@
+## [1.2.0](https://github.com/GMOD/autogen/compare/v1.1.0...v1.2.0) (2026-12-03)
+
+### Other Changes
+
+- The schema and state-model generators stop on an import of the repo's own source that does not resolve, naming each, where its types used to print as any ([a0ba2d1](https://github.com/GMOD/autogen/commit/a0ba2d123b0eca67c5f9437c626ba44b2c2632c3))
+
 ## [1.1.0](https://github.com/GMOD/autogen/compare/v1.0.0...v1.1.0) (2026-12-03)
 
 ### Other Changes
