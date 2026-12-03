@@ -1,6 +1,6 @@
 {
   "name": "@jbrowse/autogen",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "The runner and markdown helpers behind a repo's `pnpm autogen`: blocks generated from code, spliced into hand-written docs, with a --check that fails when one is stale; and generators for a JSON Schema of a TypeScript type, state-model docs and a JBrowse plugin's config manifest",
   "license": "MIT",
   "packageManager": "pnpm@11.15.1",

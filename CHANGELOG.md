@@ -1,3 +1,9 @@
+## [1.1.0](https://github.com/GMOD/autogen/compare/v1.0.0...v1.1.0) (2026-12-03)
+
+### Other Changes
+
+- Generators that write whole files: @jbrowse/autogen/snapshot-schema (a JSON Schema and a markdown reference from a TypeScript type, mobx-state-tree models included), @jbrowse/autogen/state-model-docs (a page per #stateModel) and @jbrowse/autogen/config-manifest (a JBrowse plugin's config manifest), with writeFiles and formatter in the core to write them under --check ([0c5dbf9](https://github.com/GMOD/autogen/commit/0c5dbf9368998f3ff0b1747bd64a95f77a515f16))
+
 ## [1.0.0](https://github.com/GMOD/autogen/compare/v1.0.0...v1.0.0) (2026-12-03)
 
 ### Other Changes
