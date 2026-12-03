@@ -28,3 +28,30 @@ export function loadTypeScript() {
   }
   return ts
 }
+
+// A module the program's own sources import that does not resolve types every
+// use of it as `any`, which a generated page then prints as fact. A missing
+// `pnpm install` is the usual cause, so the generators stop on one.
+export function assertImportsResolve(program: TS.Program) {
+  const ts = loadTypeScript()
+  const unresolved = program
+    .getSourceFiles()
+    .filter(
+      file =>
+        !file.isDeclarationFile && !file.fileName.includes('/node_modules/'),
+    )
+    .flatMap(file =>
+      program
+        .getSemanticDiagnostics(file)
+        .filter(diagnostic => diagnostic.code === 2307)
+        .map(
+          diagnostic =>
+            `${file.fileName}: ${ts.flattenDiagnosticMessageText(diagnostic.messageText, ' ')}`,
+        ),
+    )
+  if (unresolved.length > 0) {
+    throw new Error(
+      `${unresolved.length} import(s) did not resolve, so their types would print as any (run pnpm install?):\n${unresolved.join('\n')}`,
+    )
+  }
+}

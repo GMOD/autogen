@@ -139,6 +139,25 @@ describe('snapshot-schema', () => {
   })
 })
 
+test('an import that does not resolve stops the generator, naming the module', () => {
+  const dir = scratch()
+  writeFileSync(join(dir, 'tsconfig.json'), '{ "compilerOptions": {} }')
+  writeFileSync(
+    join(dir, 'broken.ts'),
+    "import type { Missing } from 'no-such-module'\n\nexport interface Broken {\n  value: Missing\n}\n",
+  )
+  expect(() =>
+    generateSchemas(join(dir, 'tsconfig.json'), [
+      {
+        ...target,
+        file: join(dir, 'broken.ts'),
+        name: 'Broken',
+        typeName: 'Broken',
+      },
+    ]),
+  ).toThrow("Cannot find module 'no-such-module'")
+})
+
 describe('state-model-docs', () => {
   const pages = stateModelPages({
     files: ['test/fixtures/models/base.ts', 'test/fixtures/models/view.ts'],

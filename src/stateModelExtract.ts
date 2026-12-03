@@ -1,7 +1,7 @@
 // Reads the #stateModel, #property, #volatile, #getter, #method and #action
 // doc comments out of a program, for stateModelDocs.ts
 
-import { loadTypeScript } from './typescript.ts'
+import { assertImportsResolve, loadTypeScript } from './typescript.ts'
 
 import type * as TS from 'typescript6'
 
@@ -52,6 +52,7 @@ export function extractWithComment(
   options: TS.CompilerOptions = {},
 ) {
   const program = ts.createProgram(fileNames, options)
+  assertImportsResolve(program)
   const checker = program.getTypeChecker()
 
   for (const sourceFile of program.getSourceFiles()) {

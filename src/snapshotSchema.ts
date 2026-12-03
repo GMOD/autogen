@@ -6,7 +6,7 @@
 // `types.optional`, `stripDefault` or shorthand default becomes the member's
 // `default`.
 
-import { loadTypeScript } from './typescript.ts'
+import { assertImportsResolve, loadTypeScript } from './typescript.ts'
 
 import type * as TS from 'typescript6'
 
@@ -312,7 +312,12 @@ function schemaProgram(tsconfig: string, files: string[]) {
   if (!config) {
     throw new Error(`cannot read ${tsconfig}`)
   }
-  return ts.createProgram({ rootNames: files, options: config.options })
+  const program = ts.createProgram({
+    rootNames: files,
+    options: config.options,
+  })
+  assertImportsResolve(program)
+  return program
 }
 
 function targetSchema(program: TS.Program, target: SchemaTarget) {
