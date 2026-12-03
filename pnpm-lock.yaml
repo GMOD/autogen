@@ -35,6 +35,9 @@ importers:
       typescript:
         specifier: ^7.0.2
         version: 7.0.2
+      typescript6:
+        specifier: npm:typescript@^6.0.3
+        version: typescript@6.0.3
       vitest:
         specifier: ^5.1.2
         version: 5.1.2(@types/node@26.6.11)(@vitest/coverage-v8@5.1.2)(vite@8.4.0(@types/node@26.6.11))
@@ -1038,6 +1041,11 @@ packages:
     engines: {node: '>=16.20.0'}
     hasBin: true
 
+  typescript@6.0.3:
+    resolution: {integrity: sha512-y2TvuxSZPDyQakkFRPZHKFm+KKVqIisdg9/CZwm9ftvKXLP8NRWj38/ODjNbr43SsoXqNuAisEf1GdCxqWcdBw==}
+    engines: {node: '>=14.17'}
+    hasBin: true
+
   typescript@7.0.2:
     resolution: {integrity: sha512-8FYau96o3NKOhbjKi/qNvG/W5jhzxkbdm5sj9AbZ/5T5sWqn3hJgLfGx27sRKZWTvyzCP8dLRBTf5tBTSRVUNA==}
     engines: {node: '>=16.20.0'}
@@ -1829,6 +1837,8 @@ snapshots:
       '@tsrs/linux-x64-musl': 7.1.0-beta.tsrs5
       '@tsrs/win32-arm64': 7.1.0-beta.tsrs5
       '@tsrs/win32-x64': 7.1.0-beta.tsrs5
+
+  typescript@6.0.3: {}
 
   typescript@7.0.2:
     optionalDependencies:

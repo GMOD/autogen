@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Packs the package, installs the tarball into a scratch dir, and uses both
-# entries through ESM and CJS: the helpers, and the register hook given to node
-# as --import. `pnpm test` runs against src/ and cannot see the package's shape.
+# entries through ESM and CJS: the helpers, the register hook given to node as
+# --import, and the generator entries, which read the TypeScript 6 installed
+# beside them. `pnpm test` runs against src/ and cannot see the package's shape.
 
 set -euo pipefail
 
@@ -21,7 +22,7 @@ cat >package.json <<'JSON'
   "type": "module"
 }
 JSON
-npm install --silent --no-audit --no-fund "./$TARBALL" >/dev/null
+npm install --silent --no-audit --no-fund "./$TARBALL" typescript@6 >/dev/null
 
 cat >smoke.mjs <<'JS'
 import { markdownTable, splice } from '@jbrowse/autogen'
@@ -40,6 +41,49 @@ JS
 printf 'export const answer = 42\n' >same.ts
 printf "import { answer } from './same'\nconsole.log('register ok', answer)\n" >sibling.mjs
 
+printf '/** a point */\nexport interface Point {\n  /** across */\n  x: number\n}\n' >point.ts
+printf '{ "compilerOptions": { "strict": true, "noEmit": true } }\n' >tsconfig.json
+
+cat >generators.mjs <<'JS'
+import { generateSchemas } from '@jbrowse/autogen/snapshot-schema'
+import { stateModelPages } from '@jbrowse/autogen/state-model-docs'
+import { configManifest } from '@jbrowse/autogen/config-manifest'
+const [{ schema }] = generateSchemas('tsconfig.json', [
+  { name: 'Point', file: 'point.ts', typeName: 'Point', title: 'Point', description: '' },
+])
+if (schema.properties.x.description !== 'across') throw new Error('no schema (ESM)')
+if (stateModelPages({ files: ['point.ts'], outDir: 'docs', sourceUrl: f => f }).length !== 0) throw new Error('a page for no model (ESM)')
+if (typeof configManifest !== 'function') throw new Error('no config-manifest (ESM)')
+console.log('generators esm ok')
+JS
+
+cat >generators.cjs <<'JS'
+const { generateSchemas } = require('@jbrowse/autogen/snapshot-schema')
+require('@jbrowse/autogen/state-model-docs')
+require('@jbrowse/autogen/config-manifest')
+const [{ schema }] = generateSchemas('tsconfig.json', [
+  { name: 'Point', file: 'point.ts', typeName: 'Point', title: 'Point', description: '' },
+])
+if (schema.required[0] !== 'x') throw new Error('no schema (CJS)')
+console.log('generators cjs ok')
+JS
+
+cat >consumer.ts <<'TS'
+import { writeFiles } from '@jbrowse/autogen'
+import { configManifest } from '@jbrowse/autogen/config-manifest'
+import { generateSchemas } from '@jbrowse/autogen/snapshot-schema'
+import { stateModelPages } from '@jbrowse/autogen/state-model-docs'
+
+const files = stateModelPages({ files: [], outDir: 'docs', sourceUrl: f => f })
+const [first] = generateSchemas('tsconfig.json', [])
+writeFiles([...files, configManifest({ bundle: 'b.js', out: 'm.json' })])
+export const title: string | undefined = first?.schema.title
+TS
+npx --no-install tsc --ignoreConfig --noEmit --strict --skipLibCheck false --module nodenext --moduleResolution nodenext consumer.ts
+echo 'types ok'
+
 node smoke.mjs
 node smoke.cjs
+node generators.mjs
+node generators.cjs
 node --import @jbrowse/autogen/register sibling.mjs

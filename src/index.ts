@@ -6,13 +6,32 @@
 // `--import`, lets a generator import TypeScript source that names a sibling
 // without its `.ts`.
 
-import { spawnSync } from 'node:child_process'
-import { readFileSync, writeFileSync } from 'node:fs'
+import { execFileSync, spawnSync } from 'node:child_process'
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs'
+import { dirname, join } from 'node:path'
 
 export interface Block {
   file: string
   name: string
   content: string
+}
+
+export interface GeneratedFile {
+  file: string
+  content: string
+}
+
+export interface Prune {
+  dir: string
+  extension: string
+  keep?: readonly string[]
 }
 
 export interface Generator {
@@ -112,6 +131,65 @@ export function writeBlocks(
       process.stdout.write(`wrote ${file}\n`)
     }
   }
+}
+
+// The files of `prune.dir` with its extension that no generated file names,
+// other than the hand-written ones it keeps
+function orphans(files: readonly GeneratedFile[], prune: Prune | undefined) {
+  const named = new Set(files.map(({ file }) => file))
+  return prune && existsSync(prune.dir)
+    ? readdirSync(prune.dir)
+        .filter(
+          name => name.endsWith(prune.extension) && !prune.keep?.includes(name),
+        )
+        .map(name => join(prune.dir, name))
+        .filter(file => !named.has(file))
+    : []
+}
+
+// Writes whole generated files, and removes the pages of `prune.dir` no file
+// names any more; under `--check` names each stale or orphaned file and fails
+export function writeFiles(
+  files: readonly GeneratedFile[],
+  {
+    prune,
+    args = process.argv.slice(2),
+  }: { prune?: Prune; args?: readonly string[] } = {},
+) {
+  const changed = files.filter(
+    ({ file, content }) =>
+      !existsSync(file) || readFileSync(file, 'utf8') !== content,
+  )
+  const removed = orphans(files, prune)
+  if (isCheck(args)) {
+    for (const file of [...changed.map(({ file }) => file), ...removed]) {
+      console.error(`${file} is stale: run pnpm autogen`)
+      process.exitCode = 1
+    }
+  } else {
+    for (const file of removed) {
+      rmSync(file)
+      process.stdout.write(`removed ${file}\n`)
+    }
+    for (const { file, content } of changed) {
+      mkdirSync(dirname(file), { recursive: true })
+      writeFileSync(file, content)
+      process.stdout.write(`wrote ${file}\n`)
+    }
+  }
+}
+
+// A formatter that pipes a generated file through a CLI reading stdin, such as
+// `node_modules/.bin/oxfmt` or `prettier`, under the file's own name so the
+// repo's config and the file's parser apply
+export function formatter(command: string) {
+  return ({ file, content }: GeneratedFile): GeneratedFile => ({
+    file,
+    content: execFileSync(command, [`--stdin-filepath=${file}`], {
+      input: content,
+      encoding: 'utf8',
+    }),
+  })
 }
 
 // Runs each generator whose name contains one of the arguments that is not a
