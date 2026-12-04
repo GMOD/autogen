@@ -312,12 +312,7 @@ function schemaProgram(tsconfig: string, files: string[]) {
   if (!config) {
     throw new Error(`cannot read ${tsconfig}`)
   }
-  const program = ts.createProgram({
-    rootNames: files,
-    options: config.options,
-  })
-  assertImportsResolve(program)
-  return program
+  return ts.createProgram({ rootNames: files, options: config.options })
 }
 
 function targetSchema(program: TS.Program, target: SchemaTarget) {
@@ -668,6 +663,8 @@ export function generateSchemas(tsconfig: string, targets: SchemaTarget[]) {
     targets.map(target => target.file),
   )
   const generated = targets.map(target => targetSchema(program, target))
+  // checked after the walk: a full check first reorders the unions it prints
+  assertImportsResolve(program)
   return generated.map(entry => {
     const base = generated.find(
       other => other.target.name === entry.target.extends,
