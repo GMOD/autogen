@@ -1,3 +1,9 @@
+## [1.2.1](https://github.com/GMOD/autogen/compare/v1.2.0...v1.2.1) (2026-12-04)
+
+### Other Changes
+
+- The schema generator checks imports after it reads the types, so the check no longer reorders the unions and members it prints ([d393124](https://github.com/GMOD/autogen/commit/d3931243093b5492a003e086288724bd2c952cf4))
+
 ## [1.2.0](https://github.com/GMOD/autogen/compare/v1.1.0...v1.2.0) (2026-12-03)
 
 ### Other Changes
