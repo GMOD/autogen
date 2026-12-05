@@ -5,7 +5,7 @@ from the code's own definitions, spliced into hand-written docs between markers,
 with a `--check` that writes nothing and fails when a block is stale, so CI
 catches docs that drifted from the code.
 
-Used by bandage-core, tubemap-core, haplotubemap, BandageJS and the
+Used by bandage-core, tubemap-core, pantubemap, panbandage and the
 GraphGenomeViewer JBrowse plugin, after the way jbrowse-components generates its
 config docs.
 
