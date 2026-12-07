@@ -5,12 +5,12 @@ import { apiEntries, apiTables, memberRows } from '../src/apiTables.ts'
 const DIR = 'test/fixtures/api'
 const options = {
   index: `${DIR}/index.ts`,
-  files: ['load.ts', 'draw.ts', 'deep.ts'].map(f => `${DIR}/${f}`),
+  files: ['load.ts', 'draw.ts', 'deep.ts', 'deeper.ts'].map(f => `${DIR}/${f}`),
 }
 
 describe('apiEntries', () => {
   test('lists each export tagged @category in index order, with its first paragraph and parameters', () => {
-    expect(apiEntries(options)).toEqual([
+    expect(apiEntries(options).slice(0, 5)).toEqual([
       {
         category: 'Loading',
         name: 'load',
@@ -52,6 +52,16 @@ describe('apiEntries', () => {
         inIndex: false,
       },
     ])
+  })
+})
+
+describe('apiEntries order', () => {
+  test('puts exports the index does not reach last, by file then by declaration, not by name', () => {
+    expect(
+      apiEntries(options)
+        .map(e => e.name)
+        .slice(-3),
+    ).toEqual(['deep', 'ZETA', 'ALPHA'])
   })
 })
 

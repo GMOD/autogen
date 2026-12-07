@@ -163,12 +163,21 @@ function indexReach(source: SourceFile, index: string) {
   return { named, whole }
 }
 
+const byRank = (a: readonly number[], b: readonly number[]): number =>
+  a.length === 0 || b.length === 0
+    ? 0
+    : a[0] === b[0]
+      ? byRank(a.slice(1), b.slice(1))
+      : (a[0] ?? 0) < (b[0] ?? 0)
+        ? -1
+        : 1
+
 export function apiEntries({ index, files, cwd = process.cwd() }: ApiOptions) {
   return withApi(cwd, api => {
     const { named, whole } = parsed(api, cwd, index, source =>
       indexReach(source, index),
     )
-    const ranked = files.flatMap(file =>
+    const ranked = files.flatMap((file, fileAt) =>
       parsed(api, cwd, file, source =>
         source.statements.flatMap(statement => {
           const doc = docOf(statement)
@@ -187,14 +196,12 @@ export function apiEntries({ index, files, cwd = process.cwd() }: ApiOptions) {
         const at = named.get(entry.name) ?? whole.get(withoutExtension(file))
         return {
           entry: { ...entry, inIndex: at !== undefined },
-          rank: (at ?? Number.MAX_SAFE_INTEGER) + j,
+          rank: [at ?? Number.POSITIVE_INFINITY, fileAt, j],
         }
       }),
     )
     return ranked
-      .toSorted(
-        (a, b) => a.rank - b.rank || a.entry.name.localeCompare(b.entry.name),
-      )
+      .toSorted((a, b) => byRank(a.rank, b.rank))
       .map(({ entry }) => entry)
   })
 }
