@@ -92,7 +92,7 @@ node --import @jbrowse/autogen/register sibling.mjs
 mkdir "$SCRATCH/ts7"
 cd "$SCRATCH/ts7"
 printf '{ "name": "autogen-pack-test-ts7", "version": "0.0.0", "private": true, "type": "module" }\n' >package.json
-npm install --silent --no-audit --no-fund "../$TARBALL" typescript@7.1.0-beta >/dev/null
+npm install --silent --no-audit --no-fund "../$TARBALL" typescript@7.1.1-rc >/dev/null
 printf "export { area } from './shapes.ts'\n" >index.ts
 printf '/**\n * The area of a square\n *\n * @category Shapes\n */\nexport const area = (side: number) => side * side\n' >shapes.ts
 
