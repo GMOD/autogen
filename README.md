@@ -100,10 +100,8 @@ that names a sibling without its `.ts`, as source written for a bundler does.
 ## Generators
 
 Three entries write whole files for `writeFiles`, and a fourth returns tables
-for `writeBlocks`. The first two read the repo's TypeScript 6 through its
-JavaScript API, which TypeScript 7 no longer ships: a repo on 7 installs 6
-beside it as `"typescript6": "npm:typescript@^6"`, and the entries take
-whichever of `typescript6` and `typescript` has the API.
+for `writeBlocks`. All but config-manifest read the repo's source through
+TypeScript 7.1's API, so the repo installs `typescript@^7.1`.
 
 ### `@jbrowse/autogen/snapshot-schema`
 

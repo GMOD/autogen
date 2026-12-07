@@ -1,8 +1,7 @@
 #!/usr/bin/env bash
-# Packs the package, installs the tarball into a scratch dir, and uses both
-# entries through ESM and CJS: the helpers, the register hook given to node as
-# --import, and the generator entries, which read the TypeScript 6 installed
-# beside them, and api-tables, which reads TypeScript 7.1 in a second install.
+# Packs the package, installs the tarball into a scratch dir beside TypeScript
+# 7.1, and uses its entries through ESM and CJS: the helpers, the register hook
+# given to node as --import, and the generators, which read TypeScript 7.1.
 # `pnpm test` runs against src/ and cannot see the package's shape.
 
 set -euo pipefail
@@ -23,7 +22,7 @@ cat >package.json <<'JSON'
   "type": "module"
 }
 JSON
-npm install --silent --no-audit --no-fund "./$TARBALL" typescript@6 >/dev/null
+npm install --silent --no-audit --no-fund "./$TARBALL" typescript@7.1.1-rc >/dev/null
 
 cat >smoke.mjs <<'JS'
 import { markdownTable, splice } from '@jbrowse/autogen'
@@ -89,10 +88,6 @@ node generators.mjs
 node generators.cjs
 node --import @jbrowse/autogen/register sibling.mjs
 
-mkdir "$SCRATCH/ts7"
-cd "$SCRATCH/ts7"
-printf '{ "name": "autogen-pack-test-ts7", "version": "0.0.0", "private": true, "type": "module" }\n' >package.json
-npm install --silent --no-audit --no-fund "../$TARBALL" typescript@7.1.1-rc >/dev/null
 printf "export { area } from './shapes.ts'\n" >index.ts
 printf '/**\n * The area of a square\n *\n * @category Shapes\n */\nexport const area = (side: number) => side * side\n' >shapes.ts
 

@@ -1,11 +1,46 @@
 // Reads the #stateModel, #property, #volatile, #getter, #method and #action
 // doc comments out of a program, for stateModelDocs.ts
 
-import { assertImportsResolve, loadTypeScript } from './typescript.ts'
+import {
+  LanguageVariant,
+  NodeFlags,
+  SyntaxKind,
+  createScanner,
+  getCombinedNodeFlags,
+  isArrowFunction,
+  isBlock,
+  isCallExpression,
+  isFunctionDeclaration,
+  isFunctionExpression,
+  isIdentifier,
+  isNoSubstitutionTemplateLiteral,
+  isNonNullExpression,
+  isNumericLiteral,
+  isPrefixUnaryExpression,
+  isPropertyAccessExpression,
+  isReturnStatement,
+  isShorthandPropertyAssignment,
+  isStringLiteral,
+  isVariableDeclaration,
+} from 'typescript/ast'
+import { SymbolFlags, TypeFormatFlags } from 'typescript/sync'
 
-import type * as TS from 'typescript6'
+import { assertImportsResolve, ownSourceFileNames, withApi } from './program.ts'
 
-const ts = loadTypeScript()
+import type {
+  ArrowFunction,
+  Expression,
+  FunctionDeclaration,
+  FunctionExpression,
+  Identifier,
+  Node,
+  ShorthandPropertyAssignment,
+} from 'typescript/ast'
+import type {
+  Checker,
+  RawCompilerOptions,
+  Symbol as TSSymbol,
+} from 'typescript/sync'
 
 export type TagType = (typeof TAG_TYPES)[number]
 
@@ -49,99 +84,116 @@ const TAG_TYPES = [
 export function extractWithComment(
   fileNames: string[],
   cb: (obj: ExtractedNode) => void,
-  options: TS.CompilerOptions = {},
+  options: RawCompilerOptions = {},
 ) {
-  const program = ts.createProgram(fileNames, options)
-  assertImportsResolve(program)
-  const checker = program.getTypeChecker()
+  withApi(process.cwd(), api => {
+    const program = api.createProgram(fileNames, options)
+    assertImportsResolve(program)
+    const { checker } = program.getProject()
 
-  for (const sourceFile of program.getSourceFiles()) {
-    if (!sourceFile.isDeclarationFile) {
-      ts.forEachChild(sourceFile, visit)
+    const visit = (node: Node) => {
+      const comment = getOwnJSDocText(node)
+      const tags = comment ? TAG_TYPES.filter(t => hasTag(comment, t)) : []
+      if (tags.length) {
+        const { name, signature, declId } = describeSymbol(checker, node)
+        const base = {
+          name,
+          comment,
+          signature,
+          node: inlineConstants(checker, node),
+          filename: node.getSourceFile().fileName,
+          selfDeclId: declId,
+          composedOf: tags.includes('stateModel')
+            ? resolveComposedModels(checker, node)
+            : undefined,
+        }
+        for (const type of tags) {
+          cb({ type, ...base })
+        }
+      }
+      node.forEachChild(visit)
     }
-  }
 
-  function visit(node: TS.Node) {
-    const comment = getOwnJSDocText(node)
-    const tags = comment ? TAG_TYPES.filter(t => hasTag(comment, t)) : []
-    if (tags.length) {
-      const { name, signature, declId } = describeSymbol(checker, node)
-      const base = {
-        name,
-        comment,
-        signature,
-        node: inlineConstants(checker, node),
-        filename: node.getSourceFile().fileName,
-        selfDeclId: declId,
-        composedOf: tags.includes('stateModel')
-          ? resolveComposedModels(checker, node)
-          : undefined,
-      }
-      for (const type of tags) {
-        cb({ type, ...base })
+    for (const fileName of ownSourceFileNames(program)) {
+      const sourceFile = program.getSourceFile(fileName)
+      if (sourceFile && !sourceFile.isDeclarationFile) {
+        sourceFile.forEachChild(visit)
       }
     }
-    ts.forEachChild(node, visit)
-  }
+  })
 }
 
 // The literal a `const` holds, such as the 550 of `defaultHeight = 550`, or
 // undefined for any other symbol
-function constLiteral(checker: TS.TypeChecker, symbol: TS.Symbol | undefined) {
-  const decl = symbol
-    ? followAlias(checker, symbol).valueDeclaration
-    : undefined
+function constLiteral(checker: Checker, symbol: TSSymbol | undefined) {
+  const target = symbol ? followAlias(checker, symbol) : undefined
+  const decl =
+    target && target.flags & SymbolFlags.BlockScopedVariable
+      ? target.valueDeclaration?.resolve()
+      : undefined
   const init =
     decl &&
-    ts.isVariableDeclaration(decl) &&
-    ts.getCombinedNodeFlags(decl) & ts.NodeFlags.Const
+    isVariableDeclaration(decl) &&
+    getCombinedNodeFlags(decl) & NodeFlags.Const
       ? decl.initializer
       : undefined
   const literal =
     init &&
-    (ts.isNumericLiteral(init) ||
-      ts.isStringLiteral(init) ||
-      ts.isNoSubstitutionTemplateLiteral(init) ||
-      init.kind === ts.SyntaxKind.TrueKeyword ||
-      init.kind === ts.SyntaxKind.FalseKeyword ||
-      (ts.isPrefixUnaryExpression(init) && ts.isNumericLiteral(init.operand)))
+    (isNumericLiteral(init) ||
+      isStringLiteral(init) ||
+      isNoSubstitutionTemplateLiteral(init) ||
+      init.kind === SyntaxKind.TrueKeyword ||
+      init.kind === SyntaxKind.FalseKeyword ||
+      (isPrefixUnaryExpression(init) && isNumericLiteral(init.operand)))
   return literal ? init.getText() : undefined
 }
 
 // A member's source with each reference to a literal `const` replaced by the
 // literal, so the page reads `height: 550` where the model says `defaultHeight`
-function inlineConstants(checker: TS.TypeChecker, node: TS.Node) {
+function inlineConstants(checker: Checker, node: Node) {
   const base = node.getFullStart()
-  const edits: { start: number; end: number; text: string }[] = []
-  function walk(n: TS.Node) {
-    if (ts.isShorthandPropertyAssignment(n)) {
+  const shorthands: ShorthandPropertyAssignment[] = []
+  const identifiers: Identifier[] = []
+  const walk = (n: Node) => {
+    if (isShorthandPropertyAssignment(n)) {
+      shorthands.push(n)
+    } else {
+      const parent = n.parent
+      const isName =
+        (isPropertyAccessExpression(parent) && parent.name === n) ||
+        getNameNode(parent) === n
+      if (isIdentifier(n) && !isName) {
+        identifiers.push(n)
+      }
+      n.forEachChild(walk)
+    }
+  }
+  walk(node)
+  const identifierSymbols =
+    identifiers.length > 0 ? checker.getSymbolAtLocation(identifiers) : []
+  const edits = [
+    ...shorthands.flatMap(n => {
       const value = constLiteral(
         checker,
         checker.getShorthandAssignmentValueSymbol(n),
       )
-      if (value !== undefined) {
-        edits.push({
-          start: n.name.getStart(),
-          end: n.name.getEnd(),
-          text: `${n.name.text}: ${value}`,
-        })
-      }
-      return
-    }
-    const parent = n.parent as TS.Node | undefined
-    const isName =
-      parent &&
-      ((ts.isPropertyAccessExpression(parent) && parent.name === n) ||
-        getNameNode(parent) === n)
-    if (ts.isIdentifier(n) && !isName) {
-      const value = constLiteral(checker, checker.getSymbolAtLocation(n))
-      if (value !== undefined) {
-        edits.push({ start: n.getStart(), end: n.getEnd(), text: value })
-      }
-    }
-    ts.forEachChild(n, walk)
-  }
-  walk(node)
+      return value === undefined
+        ? []
+        : [
+            {
+              start: n.name.getStart(),
+              end: n.name.getEnd(),
+              text: `${isIdentifier(n.name) ? n.name.text : n.name.getText()}: ${value}`,
+            },
+          ]
+    }),
+    ...identifiers.flatMap((n, i) => {
+      const value = constLiteral(checker, identifierSymbols[i])
+      return value === undefined
+        ? []
+        : [{ start: n.getStart(), end: n.getEnd(), text: value }]
+    }),
+  ].toSorted((a, b) => a.start - b.start)
   let text = node.getFullText()
   for (const { start, end, text: value } of edits.toReversed()) {
     text = text.slice(0, start - base) + value + text.slice(end - base)
@@ -149,12 +201,12 @@ function inlineConstants(checker: TS.TypeChecker, node: TS.Node) {
   return text
 }
 
-function describeSymbol(checker: TS.TypeChecker, node: TS.Node) {
+function describeSymbol(checker: Checker, node: Node) {
   const nameNode = getNameNode(node)
   const symbol = nameNode ? checker.getSymbolAtLocation(nameNode) : undefined
-  const decl = symbol?.valueDeclaration
+  const decl = symbol?.valueDeclaration?.resolve()
   return {
-    name: symbol?.getName() ?? '',
+    name: symbol?.name ?? '',
     signature: symbol && decl ? typeSignature(checker, symbol, decl) : '',
     declId: symbolDeclId(checker, symbol),
   }
@@ -163,17 +215,13 @@ function describeSymbol(checker: TS.TypeChecker, node: TS.Node) {
 // typeToString truncates past ~340 characters mid-token, leaving unbalanced
 // brackets and half a word. Print the whole type and shorten it structurally
 // instead, so what is left still reads as a type.
-function typeSignature(
-  checker: TS.TypeChecker,
-  symbol: TS.Symbol,
-  decl: TS.Declaration,
-) {
+function typeSignature(checker: Checker, symbol: TSSymbol, decl: Node) {
   return elideSignature(
     sortStringLiteralUnions(
       checker.typeToString(
         checker.getTypeOfSymbolAtLocation(symbol, decl),
         undefined,
-        ts.TypeFormatFlags.NoTruncation,
+        TypeFormatFlags.NoTruncation,
       ),
     ),
   )
@@ -276,25 +324,16 @@ function elideSignature(sig: string, max = MAX_SIGNATURE) {
 
 // Follow import aliases to the original symbol so two references to the same
 // declaration (under different local/imported names) resolve identically.
-function followAlias(checker: TS.TypeChecker, symbol: TS.Symbol) {
-  let s = symbol
-  while (s.flags & ts.SymbolFlags.Alias) {
-    const aliased = checker.getAliasedSymbol(s)
-    if (aliased === s) {
-      break
-    }
-    s = aliased
-  }
-  return s
+function followAlias(checker: Checker, symbol: TSSymbol): TSSymbol {
+  const aliased =
+    symbol.flags & SymbolFlags.Alias ? checker.getAliasedSymbol(symbol) : symbol
+  return aliased.id === symbol.id ? symbol : followAlias(checker, aliased)
 }
 
 // "file:pos" of the declaration a symbol resolves to, alias-followed.
-function symbolDeclId(checker: TS.TypeChecker, symbol: TS.Symbol | undefined) {
-  if (!symbol) {
-    return undefined
-  }
-  const s = followAlias(checker, symbol)
-  const decl = s.declarations?.[0] ?? s.valueDeclaration
+function symbolDeclId(checker: Checker, symbol: TSSymbol | undefined) {
+  const s = symbol ? followAlias(checker, symbol) : undefined
+  const decl = (s?.declarations[0] ?? s?.valueDeclaration)?.resolve()
   return decl
     ? `${decl.getSourceFile().fileName}:${decl.getStart()}`
     : undefined
@@ -308,7 +347,7 @@ function symbolDeclId(checker: TS.TypeChecker, symbol: TS.Symbol | undefined) {
 // Also handles Pattern B: `return BaseFactory(args).views(...).actions(...)` —
 // a model built by chaining onto another factory's result. The chain root is
 // treated as a composed base.
-function resolveComposedModels(checker: TS.TypeChecker, node: TS.Node) {
+function resolveComposedModels(checker: Checker, node: Node) {
   const out: ComposedRef[] = []
   const seen = new Set<string>()
   const add = (ref: ComposedRef | undefined) => {
@@ -318,13 +357,13 @@ function resolveComposedModels(checker: TS.TypeChecker, node: TS.Node) {
       out.push(ref)
     }
   }
-  const walk = (n: TS.Node) => {
-    if (ts.isCallExpression(n) && isTypesMember(n.expression, 'compose')) {
+  const walk = (n: Node) => {
+    if (isCallExpression(n) && isTypesMember(n.expression, 'compose')) {
       for (const arg of n.arguments) {
         add(composedArgRef(checker, arg))
       }
     }
-    ts.forEachChild(n, walk)
+    n.forEachChild(walk)
   }
   walk(node)
   add(returnedBaseRef(checker, node))
@@ -333,95 +372,91 @@ function resolveComposedModels(checker: TS.TypeChecker, node: TS.Node) {
 
 // Pattern B: the base factory a model extends by chaining .views()/.actions()
 // onto another factory's result.
-function returnedBaseRef(checker: TS.TypeChecker, node: TS.Node) {
+function returnedBaseRef(checker: Checker, node: Node) {
   const fn = factoryFunction(node)
   const ret = fn && returnedExpression(fn)
-  if (!ret) {
-    return undefined
-  }
-  let expr: TS.Expression = ret
+  let expr = ret
   while (
-    ts.isCallExpression(expr) &&
-    ts.isPropertyAccessExpression(expr.expression) &&
-    ts.isCallExpression(expr.expression.expression)
+    expr &&
+    isCallExpression(expr) &&
+    isPropertyAccessExpression(expr.expression) &&
+    isCallExpression(expr.expression.expression)
   ) {
     expr = expr.expression.expression
   }
-  return ts.isCallExpression(expr) && ts.isIdentifier(expr.expression)
+  return expr && isCallExpression(expr) && isIdentifier(expr.expression)
     ? identifierRef(checker, expr.expression)
     : undefined
 }
 
-function factoryFunction(node: TS.Node) {
-  if (ts.isFunctionDeclaration(node)) {
-    return node
-  }
-  if (
-    ts.isVariableDeclaration(node) &&
-    node.initializer &&
-    (ts.isArrowFunction(node.initializer) ||
-      ts.isFunctionExpression(node.initializer))
-  ) {
-    return node.initializer
-  }
-  return undefined
+function factoryFunction(node: Node) {
+  return isFunctionDeclaration(node)
+    ? node
+    : isVariableDeclaration(node) &&
+        node.initializer &&
+        (isArrowFunction(node.initializer) ||
+          isFunctionExpression(node.initializer))
+      ? node.initializer
+      : undefined
 }
 
-function returnedExpression(fn: TS.FunctionLikeDeclaration) {
+function returnedExpression(
+  fn: FunctionDeclaration | ArrowFunction | FunctionExpression,
+) {
   const body = fn.body
-  if (body && !ts.isBlock(body)) {
-    return body
-  }
-  return body?.statements.find(ts.isReturnStatement)?.expression
+  return body && !isBlock(body)
+    ? body
+    : body?.statements.find(isReturnStatement)?.expression
 }
 
-function isTypesMember(expr: TS.Expression, name: string) {
+function isTypesMember(expr: Expression, name: string) {
   return (
-    ts.isPropertyAccessExpression(expr) &&
-    ts.isIdentifier(expr.expression) &&
+    isPropertyAccessExpression(expr) &&
+    isIdentifier(expr.expression) &&
     expr.expression.text === 'types' &&
     expr.name.text === name
   )
 }
 
 function composedArgRef(
-  checker: TS.TypeChecker,
-  arg: TS.Expression,
+  checker: Checker,
+  arg: Expression,
 ): ComposedRef | undefined {
-  let expr: TS.Expression = arg
-  while (ts.isCallExpression(expr) || ts.isNonNullExpression(expr)) {
+  let expr = arg
+  while (isCallExpression(expr) || isNonNullExpression(expr)) {
     expr = expr.expression
   }
-  return ts.isIdentifier(expr) ? identifierRef(checker, expr) : undefined
+  return isIdentifier(expr) ? identifierRef(checker, expr) : undefined
 }
 
 // Resolve an identifier to a ComposedRef. When it resolves to a
 // `const X = Factory(...)` variable, follow the initializer to the factory
 // identifier so the declId matches the factory's #stateModel page.
 function identifierRef(
-  checker: TS.TypeChecker,
-  id: TS.Identifier,
+  checker: Checker,
+  id: Identifier,
   depth = 0,
 ): ComposedRef | undefined {
   const symbol = checker.getSymbolAtLocation(id)
-  if (!symbol) {
-    return undefined
+  const aliased = symbol ? followAlias(checker, symbol) : undefined
+  const decl = aliased?.declarations[0]?.resolve()
+  let init =
+    depth < 3 && decl && isVariableDeclaration(decl)
+      ? decl.initializer
+      : undefined
+  while (init && (isCallExpression(init) || isNonNullExpression(init))) {
+    init = init.expression
   }
-  const aliased = followAlias(checker, symbol)
-  const decl = aliased.declarations?.[0]
-  if (depth < 3 && decl && ts.isVariableDeclaration(decl) && decl.initializer) {
-    let init: TS.Expression = decl.initializer
-    while (ts.isCallExpression(init) || ts.isNonNullExpression(init)) {
-      init = init.expression
-    }
-    const followed = ts.isIdentifier(init)
+  const followed =
+    init && isIdentifier(init)
       ? identifierRef(checker, init, depth + 1)
       : undefined
-    if (followed) {
-      return followed
-    }
-  }
-  return { declId: symbolDeclId(checker, aliased), name: aliased.getName() }
+  return (
+    followed ??
+    (aliased
+      ? { declId: symbolDeclId(checker, aliased), name: aliased.name }
+      : undefined)
+  )
 }
 
 function hasTag(comment: string, tag: TagType) {
@@ -434,35 +469,21 @@ function startsWithTag(line: string, tag: string) {
   return new RegExp(`^\\s*\\*?\\s*#${tag}(?![A-Za-z0-9_])`).test(line)
 }
 
-function getNameNode(node: TS.Node): TS.Node | undefined {
-  if (
-    'name' in node &&
-    node.name &&
-    typeof node.name === 'object' &&
-    'kind' in node.name
-  ) {
-    return node.name as TS.Node
-  }
-  return undefined
+const isNode = (value: unknown): value is Node =>
+  typeof value === 'object' && value !== null && 'kind' in value
+
+function getNameNode(node: Node) {
+  const name = 'name' in node ? node.name : undefined
+  return isNode(name) ? name : undefined
 }
 
 // JSDoc body text directly attached to this node (not inherited from ancestors).
 // For VariableDeclaration, the JSDoc above `const Foo = ...` attaches to the
 // parent VariableStatement, so we look there instead.
-function getOwnJSDocText(node: TS.Node): string {
-  const target: TS.Node = ts.isVariableDeclaration(node)
-    ? node.parent.parent
-    : node
-  const jsDoc = (target as { jsDoc?: TS.JSDoc[] }).jsDoc
-  if (!jsDoc) {
-    return ''
-  }
-  return jsDoc
-    .map(jd =>
-      typeof jd.comment === 'string'
-        ? jd.comment
-        : (jd.comment?.map(p => p.text).join('') ?? ''),
-    )
+function getOwnJSDocText(node: Node) {
+  const target = isVariableDeclaration(node) ? node.parent.parent : node
+  return (target.jsDoc ?? [])
+    .map(jd => jd.comment.map(p => p.text).join(''))
     .join('\n')
 }
 
@@ -513,21 +534,16 @@ export function parseTaggedComment(
 // Token-aware comment removal via the TS scanner, so `//` inside string
 // literals (e.g. a URL in a slot defaultValue) is preserved.
 export function removeComments(string: string) {
-  const scanner = ts.createScanner(
-    ts.ScriptTarget.Latest,
-    /* skipTrivia */ false,
-    ts.LanguageVariant.Standard,
-    string,
-  )
+  const scanner = createScanner(false, LanguageVariant.Standard, string)
   let out = ''
   for (
     let token = scanner.scan();
-    token !== ts.SyntaxKind.EndOfFileToken;
+    token !== SyntaxKind.EndOfFile;
     token = scanner.scan()
   ) {
     const isComment =
-      token === ts.SyntaxKind.SingleLineCommentTrivia ||
-      token === ts.SyntaxKind.MultiLineCommentTrivia
+      token === SyntaxKind.SingleLineCommentTrivia ||
+      token === SyntaxKind.MultiLineCommentTrivia
     if (!isComment) {
       out += scanner.getTokenText()
     }

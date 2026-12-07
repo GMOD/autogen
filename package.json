@@ -78,7 +78,6 @@
     "rimraf": "^6.1.4",
     "tsrs": "7.1.0-beta.tsrs7",
     "typescript": "7.1.1-rc",
-    "typescript6": "npm:typescript@^6.0.3",
     "vitest": "^5.1.2"
   },
   "repository": {

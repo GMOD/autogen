@@ -6,11 +6,51 @@
 // `types.optional`, `stripDefault` or shorthand default becomes the member's
 // `default`.
 
-import { assertImportsResolve, loadTypeScript } from './typescript.ts'
+import {
+  SyntaxKind,
+  isArrayLiteralExpression,
+  isAsExpression,
+  isBinaryExpression,
+  isCallExpression,
+  isIdentifier,
+  isNoSubstitutionTemplateLiteral,
+  isNumericLiteral,
+  isObjectLiteralExpression,
+  isParameterDeclaration,
+  isParenthesizedExpression,
+  isPrefixUnaryExpression,
+  isPropertyAccessExpression,
+  isPropertyAssignment,
+  isStringLiteral,
+  isVariableDeclaration,
+} from 'typescript/ast'
+import {
+  ElementFlags,
+  IndexKind,
+  ObjectFlags,
+  SymbolFlags,
+  TypeFlags,
+  TypeFormatFlags,
+} from 'typescript/sync'
 
-import type * as TS from 'typescript6'
+import { assertImportsResolve, withApi } from './program.ts'
 
-const ts = loadTypeScript()
+import type {
+  CallExpression,
+  Declaration,
+  Expression,
+  Node,
+  TypeNode,
+} from 'typescript/ast'
+import type {
+  API,
+  Checker,
+  NodeHandle,
+  Program,
+  Symbol as TSSymbol,
+  TupleTypeReference,
+  Type,
+} from 'typescript/sync'
 
 export interface JsonSchema {
   $schema?: string
@@ -72,45 +112,33 @@ const EXPANDED_PACKAGES = [
 const defaultingCalls = new Set(['optional', 'stripDefault'])
 const modelCalls = new Set(['model', 'props'])
 
-function isUndefinedLike(type: TS.Type) {
-  return (type.flags & (ts.TypeFlags.Undefined | ts.TypeFlags.Void)) !== 0
+function isUndefinedLike(type: Type) {
+  return (type.flags & (TypeFlags.Undefined | TypeFlags.Void)) !== 0
 }
 
-function isUnknownish(type: TS.Type) {
-  return (type.flags & (ts.TypeFlags.Unknown | ts.TypeFlags.Any)) !== 0
+function isUnknownish(type: Type) {
+  return (type.flags & (TypeFlags.Unknown | TypeFlags.Any)) !== 0
 }
 
-function isObjectType(type: TS.Type): type is TS.ObjectType {
-  return (type.flags & ts.TypeFlags.Object) !== 0
+function isLiteral(type: Type) {
+  return type.isStringLiteralType() || type.isNumberLiteralType()
 }
 
-function isReference(type: TS.Type): type is TS.TypeReference {
+function isBooleanLiteral(type: Type) {
+  return (type.flags & TypeFlags.BooleanLiteral) !== 0
+}
+
+function fileOf(declaration: NodeHandle<Declaration> | undefined) {
+  return declaration?.resolve()?.getSourceFile().fileName ?? ''
+}
+
+function isExternal(fileName: string) {
+  return fileName.includes('/node_modules/')
+}
+
+function isExpanded(fileName: string, expandedPackages: string[]) {
   return (
-    isObjectType(type) && (type.objectFlags & ts.ObjectFlags.Reference) !== 0
-  )
-}
-
-function isLiteral(type: TS.Type): type is TS.LiteralType {
-  return type.isStringLiteral() || type.isNumberLiteral()
-}
-
-function isBooleanLiteral(type: TS.Type) {
-  return (type.flags & ts.TypeFlags.BooleanLiteral) !== 0
-}
-
-function isExternal(declaration: TS.Declaration | undefined) {
-  return (declaration?.getSourceFile().fileName ?? '').includes(
-    '/node_modules/',
-  )
-}
-
-function isExpanded(
-  declaration: TS.Declaration | undefined,
-  expandedPackages: string[],
-) {
-  const fileName = declaration?.getSourceFile().fileName ?? ''
-  return (
-    !isExternal(declaration) ||
+    !isExternal(fileName) ||
     [...EXPANDED_PACKAGES, ...expandedPackages].some(name =>
       fileName.includes(name),
     )
@@ -118,56 +146,59 @@ function isExpanded(
 }
 
 // TypeScript's own generic aliases, such as `Record<string, T>` and
-// `Partial<T>`, are written out through their type arguments
-function isLibDeclaration(declaration: TS.Declaration | undefined) {
-  return (declaration?.getSourceFile().fileName ?? '').includes(
-    '/node_modules/typescript/lib/',
+// `Partial<T>`, are written out through their type arguments. TypeScript 7
+// ships its lib files in the native package for the platform.
+function isLibDeclaration(fileName: string) {
+  return /\/node_modules\/(?:typescript|@typescript\/typescript-[^/]+)\/lib\//.test(
+    fileName,
   )
 }
 
-function docText(symbol: TS.Symbol, checker: TS.TypeChecker) {
-  return ts
-    .displayPartsToString(symbol.getDocumentationComment(checker))
+function docText(symbol: TSSymbol, checker: Checker) {
+  return symbol
+    .getDocumentationComment(checker)
     .replace(/^\s*#\w+[^\n]*\n?/, '')
     .trim()
 }
 
-function isDeprecated(symbol: TS.Symbol, checker: TS.TypeChecker) {
+function isDeprecated(symbol: TSSymbol, checker: Checker) {
   return symbol.getJsDocTags(checker).some(tag => tag.name === 'deprecated')
 }
 
-function literalValue(node: TS.Expression): Fallback | undefined {
-  if (ts.isParenthesizedExpression(node) || ts.isAsExpression(node)) {
+function literalValue(node: Expression): Fallback | undefined {
+  if (isParenthesizedExpression(node) || isAsExpression(node)) {
     return literalValue(node.expression)
-  } else if (ts.isStringLiteralLike(node)) {
+  } else if (isStringLiteral(node) || isNoSubstitutionTemplateLiteral(node)) {
     return { value: node.text }
-  } else if (ts.isNumericLiteral(node)) {
+  } else if (isNumericLiteral(node)) {
     return { value: Number(node.text) }
   } else if (
-    ts.isPrefixUnaryExpression(node) &&
-    node.operator === ts.SyntaxKind.MinusToken &&
-    ts.isNumericLiteral(node.operand)
+    isPrefixUnaryExpression(node) &&
+    node.operator === SyntaxKind.MinusToken &&
+    isNumericLiteral(node.operand)
   ) {
     return { value: -Number(node.operand.text) }
-  } else if (node.kind === ts.SyntaxKind.TrueKeyword) {
+  } else if (node.kind === SyntaxKind.TrueKeyword) {
     return { value: true }
-  } else if (node.kind === ts.SyntaxKind.FalseKeyword) {
+  } else if (node.kind === SyntaxKind.FalseKeyword) {
     return { value: false }
-  } else if (node.kind === ts.SyntaxKind.NullKeyword) {
+  } else if (node.kind === SyntaxKind.NullKeyword) {
     return { value: null }
-  } else if (ts.isArrayLiteralExpression(node)) {
+  } else if (isArrayLiteralExpression(node)) {
     const items = node.elements.map(literalValue)
     return items.every(item => item !== undefined)
       ? { value: items.map(item => item.value) }
       : undefined
-  } else if (ts.isObjectLiteralExpression(node)) {
+  } else if (isObjectLiteralExpression(node)) {
     const entries = node.properties.flatMap(property => {
       const value =
-        ts.isPropertyAssignment(property) &&
-        (ts.isIdentifier(property.name) || ts.isStringLiteral(property.name))
+        isPropertyAssignment(property) &&
+        (isIdentifier(property.name) || isStringLiteral(property.name))
           ? literalValue(property.initializer)
           : undefined
-      return value ? [[property.name?.getText() ?? '', value.value]] : []
+      return value && isPropertyAssignment(property)
+        ? [[property.name.getText(), value.value]]
+        : []
     })
     return entries.length === node.properties.length
       ? { value: Object.fromEntries(entries) }
@@ -178,32 +209,33 @@ function literalValue(node: TS.Expression): Fallback | undefined {
 }
 
 function resolvedDefault(
-  node: TS.Expression,
-  checker: TS.TypeChecker,
+  node: Expression,
+  checker: Checker,
 ): Fallback | undefined {
   const literal = literalValue(node)
   const type = checker.getTypeAtLocation(node)
   if (literal) {
     return literal
-  } else if (isLiteral(type)) {
+  } else if (type.isStringLiteralType() || type.isNumberLiteralType()) {
     return { value: type.value }
   } else if (isBooleanLiteral(type)) {
     return { value: checker.typeToString(type) === 'true' }
   } else if (
-    ts.isBinaryExpression(node) &&
-    node.operatorToken.kind === ts.SyntaxKind.QuestionQuestionToken
+    isBinaryExpression(node) &&
+    node.operatorToken.kind === SyntaxKind.QuestionQuestionToken
   ) {
     return resolvedDefault(node.right, checker)
-  } else if (ts.isIdentifier(node)) {
+  } else if (isIdentifier(node)) {
     const symbol = checker.getSymbolAtLocation(node)
     const target =
-      symbol && symbol.flags & ts.SymbolFlags.Alias
+      symbol && symbol.flags & SymbolFlags.Alias
         ? checker.getAliasedSymbol(symbol)
         : symbol
-    const declaration = target?.valueDeclaration
+    const declaration = target?.valueDeclaration?.resolve()
     const initializer =
       declaration &&
-      (ts.isVariableDeclaration(declaration) || ts.isParameter(declaration))
+      (isVariableDeclaration(declaration) ||
+        isParameterDeclaration(declaration))
         ? declaration.initializer
         : undefined
     return initializer ? resolvedDefault(initializer, checker) : undefined
@@ -212,39 +244,39 @@ function resolvedDefault(
   }
 }
 
-function initializerOf(symbol: TS.Symbol) {
-  const declaration = symbol.declarations?.[0]
-  return declaration && ts.isPropertyAssignment(declaration)
+function initializerOf(symbol: TSSymbol) {
+  const declaration = symbol.declarations[0]?.resolve()
+  return declaration && isPropertyAssignment(declaration)
     ? declaration.initializer
     : undefined
 }
 
-function calleeName(call: TS.CallExpression) {
+function calleeName(call: CallExpression) {
   const callee = call.expression
-  return ts.isIdentifier(callee)
+  return isIdentifier(callee)
     ? callee.text
-    : ts.isPropertyAccessExpression(callee)
+    : isPropertyAccessExpression(callee)
       ? callee.name.text
       : ''
 }
 
 // `name: false` in a `types.model()` or `.props()` call is mobx-state-tree's
 // shorthand for an optional primitive with that default
-function shorthandDefault(initializer: TS.Expression) {
+function shorthandDefault(initializer: Expression) {
   const props = initializer.parent.parent.parent
   const value = literalValue(initializer)?.value
-  return ts.isCallExpression(props) &&
+  return isCallExpression(props) &&
     modelCalls.has(calleeName(props)) &&
     ['string', 'number', 'boolean'].includes(typeof value)
     ? { value }
     : undefined
 }
 
-function defaultOf(symbol: TS.Symbol, checker: TS.TypeChecker) {
+function defaultOf(symbol: TSSymbol, checker: Checker) {
   const initializer = initializerOf(symbol)
   const argument =
     initializer &&
-    ts.isCallExpression(initializer) &&
+    isCallExpression(initializer) &&
     defaultingCalls.has(calleeName(initializer))
       ? initializer.arguments[1]
       : undefined
@@ -266,19 +298,19 @@ function defaultMembers(fallback: Fallback | undefined): JsonSchema {
 // `types.snapshotProcessor` gives its input the preprocessor's parameter type,
 // `unknown` for a frozen member read through a spelling lift, so the type
 // argument of the first call inside the initializer names the stored type.
-function declaredTypeArgument(symbol: TS.Symbol, checker: TS.TypeChecker) {
-  const find = (node: TS.Node): TS.TypeNode | undefined =>
-    ts.isCallExpression(node) && node.typeArguments?.length === 1
+function declaredTypeArgument(symbol: TSSymbol, checker: Checker) {
+  const find = (node: Node): TypeNode | undefined =>
+    isCallExpression(node) && node.typeArguments?.length === 1
       ? node.typeArguments[0]
-      : ts.forEachChild(node, find)
+      : node.forEachChild(find)
   const initializer = initializerOf(symbol)
   const found = initializer ? find(initializer) : undefined
   return found ? checker.getTypeFromTypeNode(found) : undefined
 }
 
-function isFunctionLike(type: TS.Type) {
-  const parts = type.isUnion()
-    ? type.types.filter(part => !isUndefinedLike(part))
+function isFunctionLike(type: Type) {
+  const parts = type.isUnionType()
+    ? type.getTypes().filter(part => !isUndefinedLike(part))
     : [type]
   return (
     parts.length > 0 &&
@@ -296,54 +328,37 @@ function sortedDefs(defs: Record<string, JsonSchema>) {
   )
 }
 
-function schemaProgram(tsconfig: string, files: string[]) {
-  const config = ts.getParsedCommandLineOfConfigFile(
-    tsconfig,
-    {},
-    {
-      ...ts.sys,
-      onUnRecoverableConfigFileDiagnostic: diagnostic => {
-        throw new Error(
-          ts.flattenDiagnosticMessageText(diagnostic.messageText, '\n'),
-        )
-      },
-    },
-  )
-  if (!config) {
-    throw new Error(`cannot read ${tsconfig}`)
-  }
-  return ts.createProgram({ rootNames: files, options: config.options })
+function schemaProgram(api: API, tsconfig: string, files: string[]) {
+  return api.createProgram(files, api.parseConfigFile(tsconfig).options)
 }
 
-function targetSchema(program: TS.Program, target: SchemaTarget) {
-  const checker = program.getTypeChecker()
+function targetSchema(program: Program, target: SchemaTarget) {
+  const { checker } = program.getProject()
   const defs: Record<string, JsonSchema> = {}
-  const defNames = new Map<TS.Type, string>()
-  const visiting = new Set<TS.Type>()
+  const defNames = new Map<number, string>()
+  const visiting = new Set<number>()
 
-  const namedSymbol = (type: TS.Type) =>
-    type.aliasSymbol ??
-    (isObjectType(type) &&
+  const namedSymbol = (type: Type) =>
+    type.getAliasSymbol() ??
+    (type.isObjectType() &&
     type.objectFlags &
-      (ts.ObjectFlags.Interface |
-        ts.ObjectFlags.Reference |
-        ts.ObjectFlags.Class) &&
+      (ObjectFlags.Interface | ObjectFlags.Reference | ObjectFlags.Class) &&
     !checker.isArrayType(type) &&
     !checker.isTupleType(type)
-      ? type.symbol
+      ? type.getSymbol()
       : undefined)
 
-  const isGenericInstance = (type: TS.Type) =>
-    !!type.aliasTypeArguments?.length ||
-    (isReference(type) && checker.getTypeArguments(type).length > 0)
+  const isGenericInstance = (type: Type) =>
+    type.getAliasTypeArguments().length > 0 ||
+    (type.isTypeReference() && checker.getTypeArguments(type).length > 0)
 
-  const defName = (type: TS.Type, symbol: TS.Symbol) => {
-    const known = defNames.get(type)
+  const defName = (type: Type, symbol: TSSymbol) => {
+    const known = defNames.get(type.id)
     if (known) {
       return known
     } else {
       const printed = checker
-        .typeToString(type, undefined, ts.TypeFormatFlags.NoTruncation)
+        .typeToString(type, undefined, TypeFormatFlags.NoTruncation)
         .replace(/^readonly /, '')
         .replace(/[^A-Za-z0-9_]+/g, '_')
         .replace(/_+$/, '')
@@ -353,7 +368,7 @@ function targetSchema(program: TS.Program, target: SchemaTarget) {
       for (let n = 2; Object.hasOwn(defs, name); n++) {
         name = `${stem}${n}`
       }
-      defNames.set(type, name)
+      defNames.set(type.id, name)
       defs[name] = {}
       const description = docText(symbol, checker)
       defs[name] = {
@@ -364,11 +379,11 @@ function targetSchema(program: TS.Program, target: SchemaTarget) {
     }
   }
 
-  const storedSchema = (symbol: TS.Symbol) => {
+  const storedSchema = (symbol: TSSymbol) => {
     const declared = checker.getTypeOfSymbol(symbol)
     const stored = checker.getNonNullableType(declared)
     const element =
-      isReference(stored) && checker.isArrayType(stored)
+      stored.isTypeReference() && checker.isArrayType(stored)
         ? checker.getTypeArguments(stored)[0]
         : undefined
     const lifted =
@@ -387,7 +402,7 @@ function targetSchema(program: TS.Program, target: SchemaTarget) {
         : toSchema(checker.getNonNullableType(lifted))
   }
 
-  const memberSchema = (symbol: TS.Symbol): JsonSchema => {
+  const memberSchema = (symbol: TSSymbol): JsonSchema => {
     const description = docText(symbol, checker)
     return {
       ...(description ? { description } : {}),
@@ -397,7 +412,7 @@ function targetSchema(program: TS.Program, target: SchemaTarget) {
     }
   }
 
-  const objectSchema = (type: TS.Type, omit: string[] = []): JsonSchema => {
+  const objectSchema = (type: Type, omit: string[] = []): JsonSchema => {
     const members = checker
       .getPropertiesOfType(type)
       .filter(
@@ -410,15 +425,16 @@ function targetSchema(program: TS.Program, target: SchemaTarget) {
       .filter(symbol => {
         const declared = checker.getTypeOfSymbol(symbol)
         return !(
-          symbol.flags & ts.SymbolFlags.Optional ||
-          (declared.isUnion() && declared.types.some(isUndefinedLike)) ||
+          symbol.flags & SymbolFlags.Optional ||
+          (declared.isUnionType() &&
+            declared.getTypes().some(isUndefinedLike)) ||
           isUnknownish(declared)
         )
       })
       .map(symbol => symbol.name)
     const index =
-      checker.getIndexTypeOfType(type, ts.IndexKind.String) ??
-      checker.getIndexTypeOfType(type, ts.IndexKind.Number)
+      checker.getIndexTypeOfType(type, IndexKind.String) ??
+      checker.getIndexTypeOfType(type, IndexKind.Number)
     return {
       type: 'object',
       ...(members.length > 0
@@ -437,13 +453,15 @@ function targetSchema(program: TS.Program, target: SchemaTarget) {
     }
   }
 
-  const unionSchema = (members: TS.Type[]): JsonSchema => {
-    const literals = members.filter(isLiteral)
+  const unionSchema = (members: Type[]): JsonSchema => {
+    const literals = members.flatMap(member =>
+      member.isStringLiteralType() || member.isNumberLiteralType()
+        ? [member.value]
+        : [],
+    )
     const booleans = members.filter(isBooleanLiteral)
     const variants: JsonSchema[] = [
-      ...(literals.length > 0
-        ? [{ enum: literals.map(literal => literal.value) }]
-        : []),
+      ...(literals.length > 0 ? [{ enum: literals }] : []),
       ...(booleans.length === 2
         ? [{ type: 'boolean' as const }]
         : booleans.map(b => ({ const: checker.typeToString(b) === 'true' }))),
@@ -455,63 +473,61 @@ function targetSchema(program: TS.Program, target: SchemaTarget) {
     return only && variants.length === 1 ? only : { anyOf: variants }
   }
 
-  const tupleSchema = (type: TS.TypeReference): JsonSchema => {
+  const tupleSchema = (type: TupleTypeReference): JsonSchema => {
     const elements = checker.getTypeArguments(type)
-    const minItems =
-      'minLength' in type.target && typeof type.target.minLength === 'number'
-        ? type.target.minLength
-        : elements.length
     return {
       type: 'array',
       prefixItems: elements.map(element => toSchema(element)),
-      minItems,
+      minItems: type
+        .getTarget()
+        .elementFlags.filter(flags => flags & ElementFlags.Required).length,
       maxItems: elements.length,
     }
   }
 
-  const toSchema = (type: TS.Type, allowRef = true): JsonSchema => {
+  const toSchema = (type: Type, allowRef = true): JsonSchema => {
     const named = namedSymbol(type)
-    const declaration = named?.declarations?.[0]
+    const fileName = named ? fileOf(named.declarations[0]) : ''
     if (
       named &&
-      !isExpanded(declaration, target.expandedPackages ?? []) &&
-      !(isLibDeclaration(declaration) && isGenericInstance(type))
+      !isExpanded(fileName, target.expandedPackages ?? []) &&
+      !(isLibDeclaration(fileName) && isGenericInstance(type))
     ) {
       return { title: named.name }
     } else if (
       named &&
       allowRef &&
-      !(isExternal(declaration) && isGenericInstance(type))
+      !(isExternal(fileName) && isGenericInstance(type))
     ) {
       return { $ref: `#/$defs/${defName(type, named)}` }
-    } else if (visiting.has(type) || isUnknownish(type)) {
+    } else if (visiting.has(type.id) || isUnknownish(type)) {
       return {}
-    } else if (type.flags & ts.TypeFlags.Null) {
+    } else if (type.flags & TypeFlags.Null) {
       return { type: 'null' }
-    } else if (isLiteral(type)) {
+    } else if (type.isStringLiteralType() || type.isNumberLiteralType()) {
       return { const: type.value }
     } else if (isBooleanLiteral(type)) {
       return { const: checker.typeToString(type) === 'true' }
-    } else if (type.flags & ts.TypeFlags.StringLike) {
+    } else if (type.flags & TypeFlags.StringLike) {
       return { type: 'string' }
-    } else if (type.flags & ts.TypeFlags.NumberLike) {
+    } else if (type.flags & TypeFlags.NumberLike) {
       return { type: 'number' }
-    } else if (type.flags & ts.TypeFlags.Boolean) {
+    } else if (type.flags & TypeFlags.Boolean) {
       return { type: 'boolean' }
-    } else if (type.isUnion()) {
-      return unionSchema(type.types.filter(t => !isUndefinedLike(t)))
-    } else if (isReference(type) && checker.isTupleType(type)) {
+    } else if (type.isUnionType()) {
+      return unionSchema(type.getTypes().filter(t => !isUndefinedLike(t)))
+    } else if (type.isTypeReference() && type.isTupleType()) {
       return tupleSchema(type)
-    } else if (isReference(type) && checker.isArrayType(type)) {
+    } else if (type.isTypeReference() && checker.isArrayType(type)) {
       const [element] = checker.getTypeArguments(type)
       return { type: 'array', items: element ? toSchema(element) : {} }
-    } else if (type.flags & ts.TypeFlags.TypeParameter) {
+    } else if (type.flags & TypeFlags.TypeParameter) {
       const constraint = checker.getBaseConstraintOfType(type)
       return constraint ? toSchema(constraint) : {}
-    } else if (type.flags & (ts.TypeFlags.Object | ts.TypeFlags.Intersection)) {
-      visiting.add(type)
+    } else if (type.flags & (TypeFlags.Object | TypeFlags.Intersection)) {
+      visiting.add(type.id)
       const schema = objectSchema(type)
-      visiting.delete(type)
+      visiting.delete(type.id)
       return schema
     } else {
       return {}
@@ -529,7 +545,7 @@ function targetSchema(program: TS.Program, target: SchemaTarget) {
     throw new Error(`${target.file} exports no ${target.typeName}`)
   }
   const declared = checker.getDeclaredTypeOfSymbol(
-    exported.flags & ts.SymbolFlags.Alias
+    exported.flags & SymbolFlags.Alias
       ? checker.getAliasedSymbol(exported)
       : exported,
   )
@@ -658,13 +674,15 @@ function extendedSchema(
 }
 
 export function generateSchemas(tsconfig: string, targets: SchemaTarget[]) {
-  const program = schemaProgram(
-    tsconfig,
-    targets.map(target => target.file),
-  )
-  const generated = targets.map(target => targetSchema(program, target))
-  // checked after the walk: a full check first reorders the unions it prints
-  assertImportsResolve(program)
+  const generated = withApi(process.cwd(), api => {
+    const program = schemaProgram(
+      api,
+      tsconfig,
+      targets.map(target => target.file),
+    )
+    assertImportsResolve(program)
+    return targets.map(target => targetSchema(program, target))
+  })
   return generated.map(entry => {
     const base = generated.find(
       other => other.target.name === entry.target.extends,

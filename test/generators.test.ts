@@ -1,4 +1,3 @@
-import { spawnSync } from 'node:child_process'
 import {
   existsSync,
   mkdirSync,
@@ -256,21 +255,4 @@ describe('config-manifest', () => {
       }),
     ).toThrow('Set JBROWSE_COMPONENTS')
   })
-})
-
-test('without TypeScript 6 the checker-based generators say what to install', () => {
-  const dir = scratch()
-  writeFileSync(join(dir, 'package.json'), '{}')
-  const run = spawnSync(
-    'node',
-    [
-      '--experimental-strip-types',
-      '--input-type=module',
-      '-e',
-      `import(${JSON.stringify(join(process.cwd(), 'src/typescript.ts'))}).then(m => m.loadTypeScript())`,
-    ],
-    { cwd: dir, encoding: 'utf8' },
-  )
-  expect(run.status).not.toBe(0)
-  expect(run.stderr).toContain('"typescript6": "npm:typescript@^6"')
 })

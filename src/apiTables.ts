@@ -19,9 +19,9 @@ import {
   isStringLiteral,
   isVariableStatement,
 } from 'typescript/ast'
-import { API } from 'typescript/sync'
 
 import { markdownTable } from './index.ts'
+import { withApi } from './program.ts'
 
 import type {
   JSDoc,
@@ -31,6 +31,7 @@ import type {
   SourceFile,
   Statement,
 } from 'typescript/ast'
+import type { API } from 'typescript/sync'
 
 export interface ApiEntry {
   category: string
@@ -55,15 +56,6 @@ export interface MemberOptions {
   file: string
   name: string
   cwd?: string
-}
-
-function withApi<T>(cwd: string, use: (api: API) => T) {
-  const api = new API({ cwd })
-  try {
-    return use(api)
-  } finally {
-    api.close()
-  }
 }
 
 function parsed<T>(
