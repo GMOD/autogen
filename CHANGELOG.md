@@ -1,3 +1,9 @@
+## [1.2.3](https://github.com/GMOD/autogen/compare/v1.2.2...v1.2.3) (2026-12-07)
+
+### Other Changes
+
+- ApiEntries lists exports the index does not reach after the rest, by the order of the files given and then of their declarations, where it added each one's place in its file to the largest safe integer, which lost the difference and fell back to the name. An export the index names keeps its place there alone, where its place in its file was added to it ([e1da0c2](https://github.com/GMOD/autogen/commit/e1da0c21e02f766b1f6c437221fff90b9da9f9a4))
+
 ## [1.2.2](https://github.com/GMOD/autogen/compare/v1.2.1...v1.2.2) (2026-12-07)
 
 ### Other Changes
