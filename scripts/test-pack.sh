@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Packs the package, installs the tarball into a scratch dir beside TypeScript
 # 7.1, and uses its entries through ESM and CJS: the helpers, the register hook
-# given to node as --import, and the generators, which read TypeScript 7.1.
+# given to node as --import, and the generators, which read TypeScript 7.1;
+# then once more beside TypeScript 6, where they read the 7.1 it depends on.
 # `pnpm test` runs against src/ and cannot see the package's shape.
 
 set -euo pipefail
@@ -106,3 +107,10 @@ JS
 
 node api.mjs
 node api.cjs
+
+mkdir "$SCRATCH/ts6"
+cd "$SCRATCH/ts6"
+printf '{ "name": "autogen-pack-test-ts6", "version": "0.0.0", "private": true, "type": "module" }\n' >package.json
+npm install --silent --no-audit --no-fund "../$TARBALL" typescript@6 >/dev/null
+cp ../index.ts ../shapes.ts ../api.mjs .
+node api.mjs | sed 's/esm ok/esm ok beside TypeScript 6/'

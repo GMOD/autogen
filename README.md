@@ -101,7 +101,9 @@ that names a sibling without its `.ts`, as source written for a bundler does.
 
 Three entries write whole files for `writeFiles`, and a fourth returns tables
 for `writeBlocks`. All but config-manifest read the repo's source through
-TypeScript 7.1's API, so the repo installs `typescript@^7.1`.
+TypeScript 7.1's API, from the `typescript` this package depends on: a repo on
+7.1 shares its own, and a repo that keeps an older one, such as for
+typescript-eslint, gets 7.1 for these alone.
 
 ### `@jbrowse/autogen/snapshot-schema`
 
@@ -206,8 +208,7 @@ export whose TSDoc has a `@category` tag is listed under the heading it names,
 with the comment's first paragraph and its parameters' names, so a note for
 developers can follow as a second paragraph and stay off the page. An export the
 index does not reach is shown with its module, for a deep import. It reads the
-repo's source through TypeScript 7.1's API, so the repo installs
-`typescript@^7.1`.
+repo's source through TypeScript 7.1's API, as the generators above do.
 
 ```ts
 import { execFileSync } from 'node:child_process'

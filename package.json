@@ -68,6 +68,9 @@
     "version": "git-cliff --tag v$npm_package_version --unreleased --prepend CHANGELOG.md && git add CHANGELOG.md",
     "postversion": "git push --follow-tags"
   },
+  "dependencies": {
+    "typescript": ">=7.1.1-rc"
+  },
   "devDependencies": {
     "@types/node": "^26.6.11",
     "@vitest/coverage-v8": "^5.1.2",
@@ -77,16 +80,7 @@
     "oxlint-tsgolint": "7.0.2009",
     "rimraf": "^6.1.4",
     "tsrs": "7.1.0-beta.tsrs7",
-    "typescript": "7.1.1-rc",
     "vitest": "^5.1.2"
-  },
-  "peerDependencies": {
-    "typescript": ">=7.1.1-rc"
-  },
-  "peerDependenciesMeta": {
-    "typescript": {
-      "optional": true
-    }
   },
   "repository": {
     "type": "git",
