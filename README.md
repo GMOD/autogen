@@ -99,10 +99,11 @@ that names a sibling without its `.ts`, as source written for a bundler does.
 
 ## Generators
 
-Three entries write whole files for `writeFiles`. The first two read the repo's
-TypeScript 6 through its JavaScript API, which TypeScript 7 no longer ships: a
-repo on 7 installs 6 beside it as `"typescript6": "npm:typescript@^6"`, and the
-entries take whichever of `typescript6` and `typescript` has the API.
+Three entries write whole files for `writeFiles`, and a fourth returns tables
+for `writeBlocks`. The first two read the repo's TypeScript 6 through its
+JavaScript API, which TypeScript 7 no longer ships: a repo on 7 installs 6
+beside it as `"typescript6": "npm:typescript@^6"`, and the entries take
+whichever of `typescript6` and `typescript` has the API.
 
 ### `@jbrowse/autogen/snapshot-schema`
 
@@ -199,3 +200,47 @@ writeFiles([
 ```
 
 Name the bundle by a relative path: the manifest records it as given.
+
+### `@jbrowse/autogen/api-tables`
+
+Tables of a package's exports, from their doc comments, for `writeBlocks`. An
+export whose TSDoc has a `@category` tag is listed under the heading it names,
+with the comment's first paragraph and its parameters' names, so a note for
+developers can follow as a second paragraph and stay off the page. An export the
+index does not reach is shown with its module, for a deep import. It reads the
+repo's source through TypeScript 7.1's API, so the repo installs
+`typescript@^7.1`.
+
+```ts
+import { execFileSync } from 'node:child_process'
+
+import { sourceHeader, writeBlocks } from '@jbrowse/autogen'
+import { apiTables } from '@jbrowse/autogen/api-tables'
+
+const files = execFileSync('git', ['ls-files', 'src/*.ts'], {
+  encoding: 'utf8',
+})
+  .split('\n')
+  .filter(file => file.endsWith('.ts') && !file.endsWith('.test.ts'))
+
+writeBlocks(
+  apiTables({
+    index: 'src/index.ts',
+    files,
+    categories: ['Loading', 'Drawing'],
+  }).map(({ category, table }) => ({
+    file: 'docs/api.md',
+    name: category,
+    content: table,
+  })),
+  'scripts/autogen/api.ts',
+)
+```
+
+- `apiTables({ index, files, categories, cwd? })` a table per heading, in the
+  order of the index's exports, refusing a `@category` that names no heading
+- `apiEntries({ index, files, cwd? })` the same entries as data: each export's
+  `category`, `name`, `shown` signature, `description`, `module` and `inIndex`
+- `memberRows({ file, name, cwd? })` the documented members of an interface, as
+  `{ name, description }`, for a table of the fields a function returns; it
+  refuses an interface with none

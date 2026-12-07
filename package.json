@@ -1,7 +1,7 @@
 {
   "name": "@jbrowse/autogen",
   "version": "1.2.1",
-  "description": "The runner and markdown helpers behind a repo's `pnpm autogen`: blocks generated from code, spliced into hand-written docs, with a --check that fails when one is stale; and generators for a JSON Schema of a TypeScript type, state-model docs and a JBrowse plugin's config manifest",
+  "description": "The runner and markdown helpers behind a repo's `pnpm autogen`: blocks generated from code, spliced into hand-written docs, with a --check that fails when one is stale; and generators for a JSON Schema of a TypeScript type, state-model docs, a JBrowse plugin's config manifest and tables of a package's exports from their TSDoc",
   "license": "MIT",
   "packageManager": "pnpm@11.15.1",
   "type": "module",
@@ -36,6 +36,10 @@
     "./config-manifest": {
       "import": "./esm/configManifest.js",
       "require": "./dist/configManifest.js"
+    },
+    "./api-tables": {
+      "import": "./esm/apiTables.js",
+      "require": "./dist/apiTables.js"
     }
   },
   "files": [
@@ -73,7 +77,7 @@
     "oxlint-tsgolint": "7.0.2009",
     "rimraf": "^6.1.4",
     "tsrs": "7.1.0-beta.tsrs7",
-    "typescript": "^7.0.2",
+    "typescript": "7.1.0-beta",
     "typescript6": "npm:typescript@^6.0.3",
     "vitest": "^5.1.2"
   },

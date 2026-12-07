@@ -2,7 +2,8 @@
 # Packs the package, installs the tarball into a scratch dir, and uses both
 # entries through ESM and CJS: the helpers, the register hook given to node as
 # --import, and the generator entries, which read the TypeScript 6 installed
-# beside them. `pnpm test` runs against src/ and cannot see the package's shape.
+# beside them, and api-tables, which reads TypeScript 7.1 in a second install.
+# `pnpm test` runs against src/ and cannot see the package's shape.
 
 set -euo pipefail
 
@@ -87,3 +88,26 @@ node smoke.cjs
 node generators.mjs
 node generators.cjs
 node --import @jbrowse/autogen/register sibling.mjs
+
+mkdir "$SCRATCH/ts7"
+cd "$SCRATCH/ts7"
+printf '{ "name": "autogen-pack-test-ts7", "version": "0.0.0", "private": true, "type": "module" }\n' >package.json
+npm install --silent --no-audit --no-fund "../$TARBALL" typescript@7.1.0-beta >/dev/null
+printf "export { area } from './shapes.ts'\n" >index.ts
+printf '/**\n * The area of a square\n *\n * @category Shapes\n */\nexport const area = (side: number) => side * side\n' >shapes.ts
+
+cat >api.mjs <<'JS'
+import { apiTables } from '@jbrowse/autogen/api-tables'
+const [{ table }] = apiTables({ index: 'index.ts', files: ['shapes.ts'], categories: ['Shapes'] })
+if (!table.includes('| `area(side)` | The area of a square |')) throw new Error(`no api table (ESM): ${table}`)
+console.log('api-tables esm ok')
+JS
+
+cat >api.cjs <<'JS'
+const { memberRows } = require('@jbrowse/autogen/api-tables')
+if (typeof memberRows !== 'function') throw new Error('no api-tables (CJS)')
+console.log('api-tables cjs ok')
+JS
+
+node api.mjs
+node api.cjs
