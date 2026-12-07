@@ -1,3 +1,10 @@
+## [2.0.0](https://github.com/GMOD/autogen/compare/v1.2.3...v2.0.0) (2026-12-07)
+
+### Other Changes
+
+- Snapshot-schema and state-model-docs read TypeScript 7.1's API, as api-tables does, so a consumer installs typescript@^7.1 alone and no longer needs a typescript6 alias. src/typescript.ts, the loader that looked for TypeScript 6 in the consumer's install, gives way to src/program.ts, which opens the API for every generator and stops on an unresolved import before the walk, now that the order of the check no longer moves the unions TypeScript prints. The output on the test fixtures is unchanged, and the pack test runs every entry against one TypeScript 7.1 install. On a larger repo the members of a union, a keyof-mapped type and a printed object literal can come out in TypeScript 7's own order, which does not depend on which file the checker met first ([5650c79](https://github.com/GMOD/autogen/commit/5650c799f6e3bb28f1661b2245e56e527c6fbe8f))
+- Typescript >=7.1.1-rc is an optional peer dependency, for the generators that read its API: snapshot-schema, state-model-docs and api-tables. This breaks a repo that read TypeScript 6 through them: it installs typescript 7.1 in place of the typescript6 alias, and its generated schemas and pages list union members and the members of mapped types in TypeScript 7's order, once ([319369e](https://github.com/GMOD/autogen/commit/319369ebee4a69227a58005d24c142c80a7d748a))
+
 ## [1.2.3](https://github.com/GMOD/autogen/compare/v1.2.2...v1.2.3) (2026-12-07)
 
 ### Other Changes
