@@ -1,3 +1,9 @@
+## [2.0.1](https://github.com/GMOD/autogen/compare/v2.0.0...v2.0.1) (2026-12-07)
+
+### Other Changes
+
+- Typescript >=7.1.1-rc is a dependency, where it was an optional peer, so a repo that keeps TypeScript 6 for typescript-eslint gets 7.1 for the generators alone, and a repo on 7.1 shares its own. pnpm filled the peer from the repo's 6, past any packageExtensions. The pack test also runs api-tables beside TypeScript 6 ([f98efa9](https://github.com/GMOD/autogen/commit/f98efa968bcb14bc0028186cf41be7e11fef69d1))
+
 ## [2.0.0](https://github.com/GMOD/autogen/compare/v1.2.3...v2.0.0) (2026-12-07)
 
 ### Other Changes
