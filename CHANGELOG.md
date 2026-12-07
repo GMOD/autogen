@@ -1,3 +1,12 @@
+## [1.2.2](https://github.com/GMOD/autogen/compare/v1.2.1...v1.2.2) (2026-12-07)
+
+### Other Changes
+
+- Update dependencies to their latest versions ([285c3b3](https://github.com/GMOD/autogen/commit/285c3b389b0eea62383536b87b69cb3889e7c1b7))
+- The README names pantubemap and panbandage, where it named haplotubemap and BandageJS ([6d81548](https://github.com/GMOD/autogen/commit/6d8154836aa62253e84b4313b70d42b70981a1c0))
+- @jbrowse/autogen/api-tables writes tables of a package's exports from their TSDoc: each export tagged @category under the heading it names, with its doc comment's first paragraph and its parameters' names, and an export the index does not reach shown with its module. memberRows lists an interface's documented members, for the fields a function returns. It reads the source through TypeScript 7.1's API, so the dev dependency moves to 7.1.0-beta, and the pack test installs 7.1 apart from the 6 the other generators read ([e9431ab](https://github.com/GMOD/autogen/commit/e9431abf24751264c8ecf432ee357596a56dae2e))
+- TypeScript moves to the 7.1 release candidate, 7.1.1-rc, exempt from the release-age quarantine with its native binaries, whose name pattern cannot pin a version ([f26ad90](https://github.com/GMOD/autogen/commit/f26ad90db02cc4191e55272e88be1ebce85c4c5b))
+
 ## [1.2.1](https://github.com/GMOD/autogen/compare/v1.2.0...v1.2.1) (2026-12-04)
 
 ### Other Changes
