@@ -274,3 +274,26 @@ test('a formatter takes a file larger than a megabyte', () => {
   const content = 'x'.repeat(2_000_000)
   expect(formatter(script)({ file: 'a.md', content }).content).toBe(content)
 })
+
+test('a signature sorts a union of literals that hold a pipe', () => {
+  const file = join(scratch(), 'model.ts')
+  writeFileSync(
+    file,
+    `/** #stateModel Pipes */
+export function f() {
+  return {
+    /** #getter */
+    get sep(): 'b|a' | 'c' {
+      return 'c'
+    },
+  }
+}
+`,
+  )
+  const pages = stateModelPages({
+    files: [file],
+    outDir: 'docs',
+    sourceUrl: f => f,
+  })
+  expect(pages.map(page => page.content).join('')).toContain('sep: "b|a" | "c"')
+})

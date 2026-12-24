@@ -230,15 +230,15 @@ function typeSignature(checker: Checker, symbol: TSSymbol, decl: Node) {
 // The checker prints a union in the order the program met its members, which
 // moves when an unrelated file changes. Sorting runs of string literals keeps a
 // stringEnum's choices from churning the docs.
-const STRING_LITERAL_UNION = /"(?:[^"\\]|\\.)*"(?:\s*\|\s*"(?:[^"\\]|\\.)*")+/g
+const STRING_LITERAL = /"(?:[^"\\]|\\.)*"/g
+const STRING_LITERAL_UNION = new RegExp(
+  `${STRING_LITERAL.source}(?:\\s*\\|\\s*${STRING_LITERAL.source})+`,
+  'g',
+)
 
 function sortStringLiteralUnions(sig: string) {
   return sig.replaceAll(STRING_LITERAL_UNION, run =>
-    run
-      .split('|')
-      .map(m => m.trim())
-      .toSorted()
-      .join(' | '),
+    run.match(STRING_LITERAL)!.toSorted().join(' | '),
   )
 }
 
