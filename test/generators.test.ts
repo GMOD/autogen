@@ -297,3 +297,29 @@ export function f() {
   })
   expect(pages.map(page => page.content).join('')).toContain('sep: "b|a" | "c"')
 })
+
+test('an extending schema takes the members of its base’s base', () => {
+  const schemas = generateSchemas(`${SCHEMA}/tsconfig.json`, [
+    { ...target, name: 'Spec', typeName: 'Spec', extends: 'Props' },
+    { ...target, name: 'Props', typeName: 'Props', extends: 'View' },
+    { ...target, name: 'View', typeName: 'View' },
+  ])
+  expect(schemas[0]?.schema.properties).toHaveProperty('title')
+})
+
+test('targets that extend each other are refused by name', () => {
+  expect(() =>
+    generateSchemas(`${SCHEMA}/tsconfig.json`, [
+      { ...target, name: 'Spec', typeName: 'Spec', extends: 'Props' },
+      { ...target, name: 'Props', typeName: 'Props', extends: 'Spec' },
+    ]),
+  ).toThrow('Spec extends Props extends Spec')
+})
+
+test('an extends naming no target is refused', () => {
+  expect(() =>
+    generateSchemas(`${SCHEMA}/tsconfig.json`, [
+      { ...target, name: 'Spec', typeName: 'Spec', extends: 'Veiw' },
+    ]),
+  ).toThrow(/Veiw/)
+})

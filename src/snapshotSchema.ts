@@ -683,12 +683,30 @@ export function generateSchemas(tsconfig: string, targets: SchemaTarget[]) {
     assertImportsResolve(program)
     return targets.map(target => targetSchema(program, target))
   })
-  return generated.map(entry => {
-    const base = generated.find(
-      other => other.target.name === entry.target.extends,
-    )
-    return base ? extendedSchema(entry, base) : entry
-  })
+  // built once each, since schemaMarkdown tells a base's members by identity
+  const done = new Map<GeneratedSchema, GeneratedSchema>()
+  const extended = (
+    entry: GeneratedSchema,
+    below: GeneratedSchema[] = [],
+  ): GeneratedSchema => {
+    const cached = done.get(entry)
+    if (cached) {
+      return cached
+    }
+    const path = [...below, entry]
+    if (below.includes(entry)) {
+      throw new Error(path.map(e => e.target.name).join(' extends '))
+    }
+    const { name, extends: baseName } = entry.target
+    const base = generated.find(other => other.target.name === baseName)
+    if (baseName !== undefined && !base) {
+      throw new Error(`${name} extends ${baseName}, which no target is named`)
+    }
+    const result = base ? extendedSchema(entry, extended(base, path)) : entry
+    done.set(entry, result)
+    return result
+  }
+  return generated.map(entry => extended(entry))
 }
 
 function firstParagraph(text: string | undefined) {
