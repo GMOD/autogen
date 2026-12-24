@@ -188,6 +188,7 @@ export function formatter(command: string) {
     content: execFileSync(command, [`--stdin-filepath=${file}`], {
       input: content,
       encoding: 'utf8',
+      maxBuffer: Number.POSITIVE_INFINITY,
     }),
   })
 }

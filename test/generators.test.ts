@@ -267,3 +267,10 @@ test('writeFiles keeps a named page that prune.dir spells differently', () => {
   })
   expect(existsSync(file)).toBe(true)
 })
+
+test('a formatter takes a file larger than a megabyte', () => {
+  const script = join(scratch(), 'cat.sh')
+  writeFileSync(script, '#!/bin/sh\ncat\n', { mode: 0o755 })
+  const content = 'x'.repeat(2_000_000)
+  expect(formatter(script)({ file: 'a.md', content }).content).toBe(content)
+})
