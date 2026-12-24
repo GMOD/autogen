@@ -15,7 +15,7 @@ import {
   rmSync,
   writeFileSync,
 } from 'node:fs'
-import { dirname, join } from 'node:path'
+import { dirname, join, resolve } from 'node:path'
 
 export interface Block {
   file: string
@@ -136,14 +136,14 @@ export function writeBlocks(
 // The files of `prune.dir` with its extension that no generated file names,
 // other than the hand-written ones it keeps
 function orphans(files: readonly GeneratedFile[], prune: Prune | undefined) {
-  const named = new Set(files.map(({ file }) => file))
+  const named = new Set(files.map(({ file }) => resolve(file)))
   return prune && existsSync(prune.dir)
     ? readdirSync(prune.dir)
         .filter(
           name => name.endsWith(prune.extension) && !prune.keep?.includes(name),
         )
         .map(name => join(prune.dir, name))
-        .filter(file => !named.has(file))
+        .filter(file => !named.has(resolve(file)))
     : []
 }
 

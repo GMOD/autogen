@@ -256,3 +256,14 @@ describe('config-manifest', () => {
     ).toThrow('Set JBROWSE_COMPONENTS')
   })
 })
+
+test('writeFiles keeps a named page that prune.dir spells differently', () => {
+  const dir = scratch()
+  const file = `${dir}/./page.md`
+  writeFileSync(file, 'current')
+  writeFiles([{ file, content: 'current' }], {
+    prune: { dir, extension: '.md' },
+    args: [],
+  })
+  expect(existsSync(file)).toBe(true)
+})
