@@ -1,3 +1,12 @@
+## [2.0.2](https://github.com/GMOD/autogen/compare/v2.0.1...v2.0.2) (2026-12-26)
+
+### Other Changes
+
+- WriteFiles no longer prunes a page it names by another spelling ([4dbec56](https://github.com/GMOD/autogen/commit/4dbec569fb6a559506ef3d7b3deffd0dc2cd0ac6))
+- A formatter takes a file larger than a megabyte ([eb21cdf](https://github.com/GMOD/autogen/commit/eb21cdf640ea785ab7696685887c9f1a02be6c06))
+- Sort a union of string literals that hold a "|" ([20ba5bc](https://github.com/GMOD/autogen/commit/20ba5bc93ceee91ef42043418603ffccbb6f9033))
+- A schema takes the members of its base's own base, and an unknown base stops ([0fa566d](https://github.com/GMOD/autogen/commit/0fa566db914f4ab14734bf838a7baba0408c428f))
+
 ## [2.0.1](https://github.com/GMOD/autogen/compare/v2.0.0...v2.0.1) (2026-12-07)
 
 ### Other Changes
