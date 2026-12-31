@@ -32,6 +32,58 @@ export interface View {
 
 export type Props = typeof props
 
+// how mobx-state-tree 7 types a compose: one mapped type over both models
+type Compose<A, B> = {
+  [K in keyof (A & B)]: K extends keyof B
+    ? B[K]
+    : K extends keyof A
+      ? A[K]
+      : never
+}
+
+const base = model({
+  /**
+   * #property
+   * a short toolbar, in the base
+   * @deprecated only in the base
+   */
+  embedded: false,
+  /** the base's own */
+  zoom: optional(0, 1),
+  /**
+   * shown in the header
+   * @deprecated use title
+   */
+  label: '',
+})
+
+// a model a package publishes: its .d.ts declares members as signatures
+declare const published: {
+  /**
+   * #property
+   * id of any view
+   */
+  id: string
+}
+
+const composed = model({
+  /** id of this view */
+  id: '',
+  /**
+   * #property
+   * a short toolbar, in the view
+   */
+  embedded: true,
+  label: 'view',
+})
+
+export type Composed = Compose<
+  Compose<typeof published, typeof base>,
+  typeof composed
+>
+
+export type Restated = typeof base & { zoom: number }
+
 export interface Spec {
   /** a highlight as "start-end" or a number */
   highlights?: (string | number)[]

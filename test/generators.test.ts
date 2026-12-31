@@ -34,6 +34,8 @@ describe('snapshot-schema', () => {
   const schemas = generateSchemas(`${SCHEMA}/tsconfig.json`, [
     { ...target, name: 'View', typeName: 'View', retiredKeys: { old: 'gone' } },
     { ...target, name: 'Props', typeName: 'Props' },
+    { ...target, name: 'Composed', typeName: 'Composed' },
+    { ...target, name: 'Restated', typeName: 'Restated' },
     {
       ...target,
       name: 'Spec',
@@ -101,6 +103,33 @@ describe('snapshot-schema', () => {
         default: true,
       },
       name: { type: 'string', default: '' },
+    })
+  })
+
+  test('a member two composed models declare takes its default and doc comment from the later one', () => {
+    expect(named('Composed').schema.properties).toEqual({
+      id: { description: 'id of this view', type: 'string', default: '' },
+      embedded: {
+        description: 'a short toolbar, in the view',
+        type: 'boolean',
+        default: true,
+      },
+      zoom: { description: "the base's own", type: 'number', default: 1 },
+      // the later model gives a default and no comment
+      label: {
+        description: 'shown in the header',
+        deprecated: true,
+        type: 'string',
+        default: 'view',
+      },
+    })
+  })
+
+  test('a member whose type is restated keeps the default of its model', () => {
+    expect(named('Restated').schema.properties?.zoom).toEqual({
+      description: "the base's own",
+      type: 'number',
+      default: 1,
     })
   })
 

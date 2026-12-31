@@ -21,6 +21,7 @@ import {
   isPrefixUnaryExpression,
   isPropertyAccessExpression,
   isPropertyAssignment,
+  isPropertySignatureDeclaration,
   isStringLiteral,
   isVariableDeclaration,
 } from 'typescript/ast'
@@ -154,15 +155,53 @@ function isLibDeclaration(fileName: string) {
   )
 }
 
+// A member mobx-state-tree 7 merges from two models carries the declaration of
+// each, the composed-over one first, so the last one here is the one the model
+// has. A type that restates the member, as `typeof props & { a: string }` does,
+// has no initializer and is left out.
+function modelDeclarations(symbol: TSSymbol) {
+  return symbol.declarations
+    .map(declaration => declaration.resolve())
+    .filter(declaration => declaration !== undefined)
+    .filter(isPropertyAssignment)
+}
+
+function hasComment(symbol: TSSymbol, checker: Checker) {
+  return (
+    symbol.getDocumentationComment(checker) !== '' ||
+    symbol.getJsDocTags(checker).length > 0
+  )
+}
+
+// The checker runs the comments of a merged member together. The last one is
+// the one to read, so an override with no comment keeps the one it overrides. A
+// model from a package's .d.ts declares its members as signatures.
+function documentedSymbol(symbol: TSSymbol, checker: Checker) {
+  return symbol.declarations.length > 1
+    ? (symbol.declarations
+        .map(handle => handle.resolve())
+        .filter(declaration => declaration !== undefined)
+        .filter(
+          declaration =>
+            isPropertyAssignment(declaration) ||
+            isPropertySignatureDeclaration(declaration),
+        )
+        .map(declaration => checker.getSymbolAtLocation(declaration.name))
+        .findLast(own => own && hasComment(own, checker)) ?? symbol)
+    : symbol
+}
+
 function docText(symbol: TSSymbol, checker: Checker) {
-  return symbol
+  return documentedSymbol(symbol, checker)
     .getDocumentationComment(checker)
     .replace(/^\s*#\w+[^\n]*\n?/, '')
     .trim()
 }
 
 function isDeprecated(symbol: TSSymbol, checker: Checker) {
-  return symbol.getJsDocTags(checker).some(tag => tag.name === 'deprecated')
+  return documentedSymbol(symbol, checker)
+    .getJsDocTags(checker)
+    .some(tag => tag.name === 'deprecated')
 }
 
 function literalValue(node: Expression): Fallback | undefined {
@@ -245,10 +284,7 @@ function resolvedDefault(
 }
 
 function initializerOf(symbol: TSSymbol) {
-  const declaration = symbol.declarations[0]?.resolve()
-  return declaration && isPropertyAssignment(declaration)
-    ? declaration.initializer
-    : undefined
+  return modelDeclarations(symbol).at(-1)?.initializer
 }
 
 function calleeName(call: CallExpression) {
