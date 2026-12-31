@@ -1,3 +1,9 @@
+## [2.0.3](https://github.com/GMOD/autogen/compare/v2.0.2...v2.0.3) (2026-12-31)
+
+### Bug Fixes
+
+- A member two composed models declare takes its default and doc comment from the later one ([7396b1a](https://github.com/GMOD/autogen/commit/7396b1a7dab0086f5d09b9abb0d5d2a4936cf0e3))
+
 ## [2.0.2](https://github.com/GMOD/autogen/compare/v2.0.1...v2.0.2) (2026-12-26)
 
 ### Other Changes
